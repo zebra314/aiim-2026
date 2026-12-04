@@ -1,0 +1,462 @@
+\documentclass{article}
+\usepackage[a4paper,hmargin=1in,top=1in,bottom=1in]{geometry}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{amsfonts}
+\usepackage{amssymb}
+\usepackage{color}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\setlist{beginpenalty=10000}
+\setlist[enumerate,2]{label=\arabic*.}
+\usepackage{epstopdf}
+\usepackage{caption}
+\DeclareGraphicsRule{.tif}{png}{.png}{`convert #1 `dirname #1`/`basename #1 .tif`.png}
+
+\usepackage{hyperref}
+\makeatletter
+\def\UrlAlphabet{%
+      \do\a\do\b\do\c\do\d\do\e\do\f\do\g\do\h\do\i\do\j%
+      \do\k\do\l\do\m\do\n\do\o\do\p\do\q\do\r\do\s\do\t%
+      \do\u\do\v\do\w\do\x\do\y\do\z\do\A\do\B\do\C\do\D%
+      \do\E\do\F\do\G\do\H\do\I\do\J\do\K\do\L\do\M\do\N%
+      \do\O\do\P\do\Q\do\R\do\S\do\T\do\U\do\V\do\W\do\X%
+      \do\Y\do\Z}
+\def\UrlDigits{\do\1\do\2\do\3\do\4\do\5\do\6\do\7\do\8\do\9\do\0}
+\g@addto@macro{\UrlBreaks}{\UrlOrds}
+\g@addto@macro{\UrlBreaks}{\UrlAlphabet}
+\g@addto@macro{\UrlBreaks}{\UrlDigits}
+\makeatother
+
+\newcommand{\bfx}{\mathbf{x}}
+\newcommand{\bfy}{\mathbf{y}}
+\newcommand{\bfX}{\mathbf{X}}
+
+%------------Title-------------%
+
+\begin{document}
+{\centerline{\LARGE 2026 Fall Artificial Intelligence and Intelligent Medicine}}
+\ \\
+{\centerline{\Large Homework 2}}
+\ \\
+{\centerline{\Large Medical Image Segmentation: Lung Tumors on CT}}
+\ \\
+{\centerline{\Large Due: Dec 11, 23:59:59 (GMT+8)}}
+\ \\\\
+
+%------------Instructions-------------%
+
+\subsection*{INSTRUCTIONS}
+\begin{enumerate}
+    \item The report must be written in English only.
+    \item Report length limit: at most 10 pages (excluding cover page, references, and appendix), font size should be at least 11pt.
+    \item Your code must contain the seed of your final run, and the report must state it. Without it we may not be able to reproduce your result, and a run that cannot be reproduced earns no Baseline points (see P2). You do not need to list other seeds you tried. The test set is fixed by P1(b) and needs no seed of your own.
+    \item You must turn in \texttt{hw2\_student\_ID.zip}, containing a folder \texttt{hw2\_student\_ID/} with a readable report \texttt{hw2\_student\_ID.pdf} and a runnable notebook \texttt{hw2\_student\_ID.ipynb}. TAs will run your notebook on the Google Colab GPU environment, so make sure it runs there. Minor naming or folder-structure deviations are not penalized, as long as the TAs can find and run your files.
+    \item Your \texttt{hw2\_student\_ID.pdf} must include all experimental results, discussions, and specific answers to the questions posed in the assignment.
+    \item In P1 and P2, keep explanations brief: 2--3 sentences per question are enough. P3 is excluded, since it is graded on the depth of your answer (see the examples in the Appendix). You may show code output and results in any form you like (e.g.\ a screenshot, table, or plot), as long as it is clear and easy to read.
+    \item \textbf{Number format.} In \textbf{P1}, report every non-integer number you are asked to show (e.g.\ spacing, volume, ratio, percentage, Dice) to \textbf{4 decimal places}; integers (sizes, voxel and slice counts, indices) are reported as they are. In P2 and P3, use whatever precision makes your results clear. The P2 ranking uses the \emph{unrounded} test mean Dice, however you round it in your report.
+\end{enumerate}
+
+\vspace{1em}
+{\normalsize\textbf{Submission package structure (as a folder inside a zip file):}}
+
+\begin{verbatim}
+hw2_student_ID.zip
+|-- hw2_student_ID/
+    |-- hw2_student_ID.pdf
+    |-- hw2_student_ID.ipynb
+    |-- hw2_student_ID.py
+    |-- etc.
+\end{verbatim}
+
+\vspace{0.5em}
+{\normalsize\textbf{How to zip (example command):}}
+
+\begin{verbatim}
+zip -r hw2_student_ID.zip hw2_student_ID/
+\end{verbatim}
+The grading criteria for P1--P3 are given in a separate document, \texttt{115\_1\_AIIM\_HW2\_grading.pdf}.
+\hrule
+
+\clearpage
+%=====================================================================
+\subsection*{DATA AND PRETRAINED-MODEL RULES (P2 and P3)}\label{sec:rules}
+
+\begin{enumerate}
+    \item \textbf{Fixed test set.} The 13 test cases of P1(b) are fixed for the whole homework. Never use their labels for training or model selection, and do not use their images in any form before the final evaluation. Report test scores on each case's \textbf{original} grid, as in P1(f).
+    \item \textbf{Data.} Besides your training and validation cases, you may use the \textbf{32 unlabeled images in the official} \texttt{imagesTs/} (e.g.\ for pseudo-labeling or self-supervised pretraining). \textcolor{red}{No CT scans or labels outside Task06\_Lung.} If you used the unlabeled images, say so; we encourage you to also report your result without them, so the effect is visible.
+    \item \textbf{Pretrained models.} In P2, you may not use any pretrained or foundation model trained on Task06 labels (they have seen the test cases); in P3, any pretrained model or LLM is allowed, but you must state which ones were trained on Task06 and take that into account in your Conclusion.
+\end{enumerate}
+
+\begin{center}
+\small
+\begin{tabular}{p{6.2cm}p{3.6cm}p{4.6cm}}
+\toprule
+ & \textbf{P2} & \textbf{P3} \\
+\midrule
+Pretrained models not trained on Task06 & Allowed & Allowed \\
+\midrule
+Pseudo-labels from models trained from scratch on your training/validation cases & Allowed & Allowed \\
+\midrule
+Models trained on Task06 labels (e.g.\ Medical-SAM3, VISTA3D, SegVol) & \textcolor{red}{Not allowed} & Allowed (state it; account for it in your Conclusion) \\
+\midrule
+Pseudo-labels from Task06-trained models & \textcolor{red}{Not allowed} & Allowed (same disclosure) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+%=====================================================================
+\subsection*{P1: Building the Data Pipeline on MSD Task06\_Lung (50\%)}
+
+We will use \textbf{Task06\_Lung} of the \href{http://medicaldecathlon.com/}{Medical Segmentation Decathlon (MSD)}: thoracic CT scans of non-small cell lung cancer patients, each with a voxel-wise tumor mask (\texttt{0} = background, \texttt{1} = cancer). Only the \textbf{63 cases in \texttt{imagesTr/} and \texttt{labelsTr/}} have labels. The official \texttt{imagesTs/} folder (32 cases) was the hidden test set of the MSD challenge and has \textbf{no labels}; you therefore cannot evaluate on it, but you may use its images, without labels, in P2 and P3 (see the data and pretrained-model rules above).
+
+\vspace{1em}
+\textbf{Data setup.} Download \texttt{Task06\_Lung.tar} ($\sim$8.6~GB, no account or API key needed) from Hugging Face and extract it, e.g.
+\begin{verbatim}
+from huggingface_hub import hf_hub_download
+tar_path = hf_hub_download(
+    repo_id="Novel-BioMedAI/Medical_Segmentation_Decathlon",
+    filename="Task06_Lung.tar", repo_type="dataset")
+\end{verbatim}
+The archive also contains hidden macOS metadata files such as \texttt{.\_lung\_001.nii.gz} (names starting with \texttt{.\_}). They are \textbf{not} CT scans; skip them when listing files.
+
+\vspace{1em}
+\textbf{Study design.} In P1 everyone builds the \textbf{same pipeline on the same example cases}, so every number has one correct answer. You write the code yourself; use exactly the settings below, because they determine the numbers. Each question lists what to \textbf{Show} (the numbers, tables, and figures we will check) and what to \textbf{Explain}. These settings apply to P1 only: \textbf{in P2 and P3 you may freely change} spacing, window, input format, sampling, and how the 50 development cases are divided into training and validation, \textcolor{red}{\textbf{except the test set, which is fixed for the whole homework}.}
+\begin{itemize}
+    \item Test set: the \textbf{13 cases} drawn in (b); do not use them in any way before the final evaluation.
+    \item Training and validation sets (P1): the \textbf{10 validation cases} drawn in (b), and the remaining \textbf{40 training cases}.
+    \item \textcolor{red}{Target voxel spacing: $1.5 \times 1.5 \times 1.5$~\textbf{mm}$^3$. Intensity window: $[-1000, 400]$~\textbf{HU}, scaled to $[0, 1]$.}
+    \item Example cases: \texttt{lung\_003}, \texttt{lung\_053}, and \texttt{lung\_078} for (c); \texttt{lung\_003} for (a), (d), and (e).
+    \item Library: read every image and mask, and do \textbf{all} resampling, with \texttt{SimpleITK} (not \texttt{nibabel}).
+\end{itemize}
+
+\newpage
+\textbf{Resampling rule.} Resample on this output grid:
+\begin{itemize}
+    \item Spacing: $1.5 \times 1.5 \times 1.5$~mm. Origin and direction: the same as the input volume. Transform: identity.
+    \item Size along each axis: Python's \texttt{round}(old size $\times$ old spacing / new spacing).
+    \item Image: linear interpolation, output \texttt{float32}, value $-1000$ outside the input volume.
+    \item Mask: nearest-neighbor interpolation, output \texttt{uint8}, value 0 outside the input volume.
+\end{itemize}
+
+\textbf{SimpleITK reference.} Install with \texttt{pip install SimpleITK}. See the \href{https://simpleitk.readthedocs.io/en/master/}{SimpleITK user guide}, in particular \href{https://simpleitk.readthedocs.io/en/master/fundamentalConcepts.html}{Fundamental Concepts}. The calls you may find unfamiliar are:
+\begin{verbatim}
+img = sitk.ReadImage(path)
+img.GetSize(); img.GetSpacing()      # in (x, y, z) order
+img.GetOrigin(); img.GetDirection()
+img.GetMetaDataKeys()                # NIfTI header fields, e.g. "pixdim[1]"
+img.GetMetaData(key)
+arr = sitk.GetArrayFromImage(img)    # NumPy array in (z, y, x) order
+
+# Resample onto a grid that you define
+sitk.Resample(img, size, sitk.Transform(), interpolator,
+              origin, spacing, direction, outside_value, pixel_type)
+# Resample onto the grid of another image
+sitk.Resample(img, reference_img, sitk.Transform(), interpolator,
+              outside_value, pixel_type)
+
+# interpolator: sitk.sitkLinear, sitk.sitkNearestNeighbor
+# pixel_type:   sitk.sitkFloat32, sitk.sitkUInt8
+sitk.Cast(img, sitk.sitkFloat32)     # change the pixel type
+\end{verbatim}
+\vspace{0.5em}
+\begin{enumerate}[label=(\alph*)]
+\item \textbf{Data structure (10\%):} Load \texttt{lung\_003} from \texttt{imagesTr/} and its mask from \texttt{labelsTr/}.
+
+\textbf{Show:}
+\begin{enumerate}
+    \item A table for \texttt{lung\_003} with the array shape, data type, voxel spacing, origin, and direction of both the image and the mask, plus the image's minimum and maximum value and the mask's unique values.
+    \item A screenshot of the NIfTI header fields of \texttt{lung\_003} (from \texttt{GetMetaDataKeys} / \texttt{GetMetaData}) in which the voxel size and its unit are visible.
+    \item A table over the 50 training and validation cases of (b): for each of the $x$, $y$, and $z$ axes, the min and max of the image size, and the min, max, and max/min ratio of the voxel spacing.
+    \item The smallest and largest voxel volume (mm$^3$) among these 50 cases, and the largest ratio of $z$ spacing to $x$ spacing within one case, each with its case ID.
+\end{enumerate}
+
+\textbf{Explain:}
+\begin{enumerate}
+    \item The physical unit of the image values and of the voxel spacing, and which header fields store the voxel size and its unit.
+    \item Which array axis corresponds to which anatomical direction (left--right, anterior--posterior, superior--inferior).
+    \item Which axis varies most across cases, and what your numbers mean if a network is trained directly on the original voxel grids.
+\end{enumerate}
+
+\newpage
+\item \textbf{Train / val / test split (5\%):} Build the split with these steps.
+\begin{enumerate}
+    \item List the 63 case IDs in \texttt{imagesTr/} (skipping the \texttt{.\_} files) and sort them in ascending order (\texttt{lung\_001}, \texttt{lung\_003}, \ldots).
+    \item Create \textbf{one} generator with \texttt{np.random.default\_rng(0)}.
+    \item \textbf{Test:} with this generator, draw 13 cases from the sorted list using \texttt{choice} with \texttt{size=13, replace=False}.
+    \item Remove the test cases from the sorted list, keeping the remaining 50 in ascending order.
+    \item \textbf{Validation:} with the \textbf{same} generator, draw 10 cases from these 50 using \texttt{choice} with \texttt{size=10, replace=False}.
+    \item \textbf{Training:} the remaining 40 cases.
+\end{enumerate}
+
+\textbf{Show:} the test and validation case IDs generated by your code.
+
+\textbf{Explain:} why the split must be made per case and not per slice or per patch, and why the tumor HU statistics in (d) use the training cases only.
+
+\item \textbf{Resampling to a common spacing (7\%):} Resample the image and mask of \texttt{lung\_003}, \texttt{lung\_053}, and \texttt{lung\_078} with the resampling rule.
+
+\textbf{Show:}
+\begin{enumerate}
+    \item A table with one row per case: image size and spacing before and after, tumor voxel count before and after, tumor volume in mL (number of tumor voxels $\times$ voxel volume) before and after, and the percentage change in volume.
+    \item For \texttt{lung\_003}, resample a float32 copy of the mask using linear interpolation and an outside value of 0. Report the number of voxels strictly between 0 and 1.
+\end{enumerate}
+
+\textbf{Explain:}
+\begin{enumerate}
+    \item Which interpolation is used for the image and for the mask, and why the fractional voxels above are a problem.
+    \item Why the percentage change differs so much among the three cases.
+\end{enumerate}
+
+\item \textbf{Intensity normalization (7\%):} Clip to the window, then map it linearly to $[0, 1]$, i.e.\ $(x + 1000)/1400$, on the resampled \texttt{lung\_003} image from (c).
+
+\textbf{Show:}
+\begin{enumerate}
+    \item A table with the minimum, maximum, mean, and standard deviation of the image before and after normalization, and the percentage of voxels below $-1000$~HU and above 400~HU before it.
+    \item Two histograms of all voxels, before and after normalization.
+    \item The axial slice with the most tumor voxels, with the mask overlaid, and the index of this slice.
+    \item The mean and median HU inside the tumor of this resampled image.
+    \item On the \textbf{original} grid, pooling all tumor voxels of the 40 training cases: their number, their 5th, 50th, and 95th percentiles (\texttt{np.percentile} with its default method), and the percentage lying inside the window.
+\end{enumerate}
+
+\textbf{Explain:}
+\begin{enumerate}
+    \item Which tissues lie near the lower and upper ends of this window, and what is lost by clipping values outside it.
+    \item Why the 5th percentile lies so far below the HU of solid tumor.
+\end{enumerate}
+
+\item \textbf{Training sample strategy (7\%):} Cut each resampled volume into samples. Use cubic tiles of $64 \times 64 \times 64$ voxels on the resampled grid: for an array of shape $(n_z, n_y, n_x)$, take the non-overlapping tiles starting from index $(0, 0, 0)$ and discard incomplete tiles at the far ends. A tile is a \emph{tumor tile} if it contains at least one tumor voxel.
+
+\textbf{Show:}
+\begin{enumerate}
+    \item For \texttt{lung\_003}: the number of tiles along each axis, the total number of tiles, the number of tumor tiles, and the index $(i_z, i_y, i_x)$ of the tile with the most tumor voxels. And show three axial slices of that tile with the mask overlaid, each containing tumor.
+    \item Over the 40 training cases: the total number of tiles, the number of tumor tiles, the fraction of tumor tiles $f_0$, and the percentage lost by discarding incomplete tiles.
+\end{enumerate}
+
+\textbf{Explain:}
+\begin{enumerate}
+    \item Why training on uniformly drawn tiles would be a poor strategy here.
+    \item Why tiles are used instead of whole volumes.
+\end{enumerate}
+
+\item \textbf{Mapping predictions back to the original space (7\%):} Test scores must be computed on each case's \textbf{original} voxel grid, not on your resampled grid. For each of the \textbf{10 validation cases}, resample the ground-truth mask with the resampling rule, then back onto the grid of the original mask (nearest-neighbor, \texttt{uint8}, value 0 outside), and \textcolor{red}{compute the Dice score between this round-tripped mask and the original mask:}
+\[
+\mathrm{Dice}(A, B) = \frac{2\,|A \cap B|}{|A| + |B|}.
+\]
+
+\textbf{Show:} a table with every validation case's Dice score and original tumor volume in mL, and the mean Dice over the 10 cases.
+
+\textbf{Explain:}
+\begin{enumerate}
+    \item Which case loses the most and which the least.
+    \item Why the score is below 1.
+    \item What this round-trip Dice tells you about the information lost by resampling to 1.5~mm and mapping back.
+\end{enumerate}
+
+Note that the values are specific to these 10 validation cases and this procedure.
+
+\item \textbf{Class imbalance (7\%):} Resample the masks of all training and validation cases with the resampling rule.
+
+\textbf{Show:} a table with one column for the 40 training cases and one for the 10 validation cases, giving on the resampled grid:
+\begin{enumerate}
+    \item Tumor volume in mL: mean, median, min, and max, with the case IDs of min and max.
+    \item The total count and proportion of axial slices with and without tumor.
+    \item The percentage of all voxels that are tumor.
+\end{enumerate}
+
+\textbf{Explain:} what this imbalance implies for the choice of loss function, and how it affects the training strategy.
+\end{enumerate}
+
+\clearpage
+%=====================================================================
+\subsection*{P2: Baseline Training (Simple / Medium / Strong) (35\%)}
+
+Using your processed dataset (you may reuse the dataset you built in P1, or propose your own approach), train your model on your training set, use your validation set for model selection, and evaluate once on the \textbf{13 test cases} from P1(b). How you train is up to you. Try to beat the baselines below, and explain in detail how you did it. The metric is the \textbf{mean Dice over the 13 test cases}.
+
+\textbf{Scoring on the original grid.} Map each prediction back to the original grid as in P1(f), after giving the predicted mask the spacing, origin, and direction of the grid it was predicted on (e.g.\ \texttt{CopyInformation}), and compute Dice against the \textbf{original} mask. Use the same procedure for your validation Dice, so that validation and test scores are comparable.
+
+\textbf{Unlabeled data.} Besides your training and validation cases, you may also use the \textbf{32 unlabeled images in the official \texttt{imagesTs/}} (e.g.\ for pseudo-labeling or self-supervised pretraining), under the data and pretrained-model rules above.
+
+\textbf{Sanity check:} the test set should be \texttt{lung\_001}, 004, 006, 018, 025, 027, 043, 047, 049, 058, 064, 071, 083.
+
+\begin{enumerate}[label=(\alph*)]
+\item \textbf{Report (10\%):} graded independently of the tiers below, on how clearly and specifically you explain your approach. Each of the three points is graded independently.
+\begin{enumerate}
+    \item \textbf{Data preprocessing.} Did you use the dataset from P1 as-is, or make adjustments? Justify your design choices.
+    \item \textbf{Method.} What design did you choose (model, loss, optimizer, inference procedure, etc.) to obtain your final result, and why?
+    \item \textbf{Result.} State your final result (per-case test Dice and the mean), and how to reproduce it --- including your seed, code, and command.
+\end{enumerate}
+
+\item \textbf{Baseline (25\%):} you receive the points for the \emph{highest} tier you reach --- not the sum of all tiers below it.
+
+\begin{center}
+\begin{tabular}{lcc}
+\hline
+Tier reached & Points & Test mean Dice \\
+\hline
+Below baseline & 0\% & $< 0.20$ \\
+Simple & 10\% & $\ge 0.20$ \\
+Medium & 15\% & $\ge 0.40$ \\
+Strong & 16--25\% & \textbf{* Ranking-based score} \\
+\hline
+\end{tabular}
+\end{center}
+
+* \textbf{Ranking.} Strong goes to the top 10 \emph{eligible} runs: test mean Dice $\ge 0.40$, reproducible, and no rule violation. Eligible runs are ranked by the \emph{unrounded} test mean Dice: first place gets 25\%, second 24\%, and so on down to 16\% for tenth. Tied runs get the same points (those of the best tied place; the next place is skipped). Other runs with Dice $\ge 0.40$ get Medium.
+\end{enumerate}
+
+\noindent\textbf{Reproducibility.} TAs rerun your notebook on Colab with the final-run seed. A run that cannot be reproduced earns no Baseline points; the report is still graded.
+
+\textbf{Violations.}
+\begin{itemize}
+    \item \textcolor{red}{\textbf{Zero Baseline points}} for tuning on the test set (using test labels for training or model selection, or the test images before the final evaluation), using a different test set, computing the test Dice on a grid other than the original, or using prohibited data or weights: CT scans or labels outside Task06\_Lung, models trained on Task06 labels, or pseudo-labels from such models (see \hyperref[sec:rules]{DATA AND PRETRAINED-MODEL RULES (P2 and P3)}). The report is still graded.
+\end{itemize}
+
+\clearpage
+%=====================================================================
+\subsection*{P3: Open Exploration (15\%)}
+
+Is there a question about lung tumor segmentation on Task06\_Lung that particularly interests you? Describe this question, and explain your approach, the experiment you ran, and your conclusion.
+
+No question is fixed as ``correct.'' Each part below is graded independently:
+
+\begin{enumerate}[label=(\alph*)]
+    \item \textbf{Question (3\%):} State the question you chose. Graded on originality and insight.
+    \item \textbf{Approach (3\%):} Describe how you plan to answer your question. Graded on thoroughness, reasonableness, and structure.
+    \item \textbf{Experiment (6\%):} Design and run an experiment. Graded on execution and analysis.
+    \item \textbf{Conclusion (3\%):} State a conclusion, grounded strictly in your actual result. Graded on rigor --- follows from the result, no overreach.
+\end{enumerate}
+
+\textbf{Rules:}
+\begin{enumerate}
+    \item \textbf{Pick your own question.} Using P1, P2, or one of the appendix questions itself as your question gives zero credit for this problem. A question in the same area as a worked example is fine if it tests something materially different.
+    \item \textbf{Data and pretrained models.} Follow the data and pretrained-model rules above (use only Task06\_Lung data and the same 13 test cases; pretrained models and LLMs are allowed in P3).
+\end{enumerate}
+
+Four worked examples, calibrating what full/zero credit on each part looks like in practice, are provided in the Appendix.
+
+\clearpage
+%=====================================================================
+\subsection*{APPENDIX: Worked Examples (P3)}
+
+To calibrate what full/zero credit on each part of P3 looks like in practice, four examples follow: a confirmed hypothesis, a cleanly refuted one (still full credit --- a rigorous negative result earns equal credit to a positive one), a middling (Fair-level) answer, and one that fails all four parts. \emph{(All data, numbers, and results in these four examples are fabricated for illustration. They say nothing about what score or method to expect in P2.)}
+
+\textcolor{red}{\textbf{You may not use these exact questions as your own P3 question. If discovered, you will receive zero credit for P3.} A question in the same area is fine if it tests something materially different.}
+
+\bigskip
+\noindent\textbf{Example Answer 1 --- hypothesis confirmed}
+
+\begin{quote}
+\textbf{1. Question:} A tumor surrounded by air-filled lung stands out clearly on CT, while a tumor touching the chest wall or mediastinum has soft tissue of similar HU beside it. Does my P2 model score lower on tumors attached to soft tissue than on isolated tumors of similar size, and are its missed voxels concentrated at that contact?
+
+\textbf{2. Approach:}
+(i) Before looking at any per-case Dice score, define a \emph{contact fraction} from the ground-truth mask: dilate the mask by one voxel, and compute the share of the new shell voxels with HU $> -300$.
+(ii) Fix the rule in advance: contact fraction $\ge 30\%$ means ``attached'', otherwise ``isolated''. The threshold is chosen by viewing the validation cases only.
+(iii) Run the unchanged P2 model on the 13 test cases and compare mean Dice between the two groups.
+(iv) Compare the groups' tumor volumes, since a volume difference could explain a Dice gap by itself.
+(v) For the attached group, compute the share of false-negative voxels lying within 5~mm of soft tissue.
+This approach was chosen because fixing the definition before seeing the scores guards against drawing the groups around the result, and step (iv) addresses the most obvious competing explanation. No model is changed, so the test set is used only for reporting.
+
+\textbf{3. Experiment:} Applied the rule to the 13 test cases, with the P2 model (seed 0):
+
+\begin{center}
+\begin{tabular}{lccc}
+\hline
+Group & Cases & Median tumor volume (mL) & Mean test Dice \\
+\hline
+Attached & 7 & 9.8 & 0.41 \\
+Isolated & 6 & 8.6 & 0.63 \\
+\hline
+\end{tabular}
+\end{center}
+
+\emph{Analysis:} the attached group scores 0.22 lower while its median volume is similar, so size alone does not account for the gap. In the attached group, 71\% of false-negative voxels lie within 5~mm of soft tissue, consistent with the model stopping short at the contact. Two attached cases still score above 0.60, so contact does not guarantee failure.
+
+\textbf{4. Conclusion:} Confirmed for this model on this test set: attached tumors scored lower, and their missed voxels sat mostly near the contact. With 13 cases, one split, and one seed, this is an association, not a proven cause; attached tumors may differ in other ways that were not measured. It does not show that the result holds for other models.
+
+\emph{Commentary:} Good across all four parts --- the question is specific and clinically motivated, the group definition was fixed before seeing the scores, the experiment was actually run with a competing explanation checked, and the conclusion stays within what 13 cases can support.
+\end{quote}
+
+\bigskip
+\noindent\textbf{Example Answer 2 --- hypothesis refuted (still full credit)}
+
+\begin{quote}
+\textbf{1. Question:} Task06 scans differ in slice thickness, up to 2.5~mm. Thick slices blur small structures along the body axis, so a common belief is that they hurt segmentation. If the same patient is scanned with thicker slices, does my P2 model's Dice drop by a meaningful amount?
+
+\textbf{2. Approach:}
+(i) Select the 8 validation cases with original slice spacing $\le 1.25$~mm. Comparing different patients with different thicknesses would mix slice thickness with tumor differences, so each case serves as its own control.
+(ii) Simulate a 2.5~mm scan by averaging adjacent slices, then apply the unchanged P2 preprocessing and model.
+(iii) Compute Dice against the original mask on the original grid, for both versions of each case.
+(iv) Predict in advance, under the hypothesis, a mean paired drop of at least 0.05.
+(v) Repeat the comparison on tumors under 5~mL, where blurring should matter most. Validation cases are used so that the test set plays no part in this exploration.
+
+\textbf{3. Experiment:} Paired comparison on the 8 validation cases:
+
+\begin{center}
+\begin{tabular}{lcc}
+\hline
+Input & Cases & Dice (mean $\pm$ std) \\
+\hline
+Original slices & 8 & 0.548 $\pm$ 0.201 \\
+Simulated 2.5~mm slices & 8 & 0.539 $\pm$ 0.206 \\
+\hline
+Paired difference, all tumors & 8 & $-0.009 \pm 0.021$ \\
+Paired difference, tumors $<$ 5~mL & 3 & $-0.018 \pm 0.027$ \\
+\hline
+\end{tabular}
+\end{center}
+
+\emph{Analysis:} the mean drop of 0.009 is less than a fifth of the predicted 0.05, and smaller than its own standard deviation. Small tumors drop twice as much, but this rests on 3 cases and stays below the predicted size.
+
+\textbf{4. Conclusion:} Hypothesis refuted for this setting: simulated thicker slices did not meaningfully lower this model's Dice. Averaging slices only approximates a real thick-slice reconstruction, which uses different scanner kernels, so this does not show that real thick-slice scans are equally easy. The small-tumor result is too limited to support a claim either way.
+
+\emph{Commentary:} Good across all four parts, including Conclusion --- the paired design isolates one variable, the predicted effect size was stated in advance, and the conclusion names what the simulation cannot show. A rigorous negative result earns the same credit as a positive one.
+\end{quote}
+
+\bigskip
+\noindent\textbf{Example Answer 3 --- Fair overall}
+
+\begin{quote}
+\textbf{1. Question:} P1(g) shows that tumor sizes vary widely. Does my P2 model do better on larger tumors?
+
+\textbf{2. Approach:}
+(i) Compute each test tumor's volume.
+(ii) Group the 13 test cases by volume.
+(iii) Compare mean Dice across the groups.
+
+\textbf{3. Experiment:} Grouped the 13 test cases:
+
+\begin{center}
+\begin{tabular}{lcc}
+\hline
+Tumor volume & Cases & Mean test Dice \\
+\hline
+$< 5$~mL & 6 & 0.33 \\
+5--30~mL & 4 & 0.60 \\
+$> 30$~mL & 3 & 0.74 \\
+\hline
+\end{tabular}
+\end{center}
+
+\emph{Analysis:} mean Dice is higher for larger tumors.
+
+\textbf{4. Conclusion:} ``Tumor size determines model performance, so the model is reliable for large tumors.''
+
+\emph{Commentary:} Fair overall. The Question is reasonable and answerable, but fairly derivative --- it is the obvious next step after P1(g). The Approach has steps present but is thin: the group boundaries are not justified. The Experiment was actually run, but the analysis only restates the table, with no look at exceptions, at the small number of cases per group, or at the fact that Dice penalizes a few wrong voxels more heavily on a small object. The Conclusion is directionally supported but overstates it: three groups of 3--6 cases show an association, not that size ``determines'' performance, and a mean of 0.74 over 3 cases does not establish that the model is ``reliable''.
+\end{quote}
+
+\bigskip
+\noindent\textbf{Example Answer 4 --- fails all four parts (for calibration, not credit)}
+
+\begin{quote}
+\textbf{1. Question:} ``Can AI help doctors find lung cancer?''
+
+\textbf{2. Approach:} ``I will look at the CT scans and think about how models could work better.''
+
+\textbf{3. Experiment:} ``Based on my analysis, newer and larger models should generally segment tumors more accurately.''
+
+\textbf{4. Conclusion:} ``This confirms that AI can help doctors find lung cancer, and newer models are the better choice.''
+
+\emph{Commentary:} Fails all four parts. The question is too vague to be answered by any specific experiment, pointing at nothing measurable. The approach is one sentence, with no steps, no stated comparison, and nothing a reader could follow or reproduce. No experiment was run --- the ``experiment'' is a prediction with no numbers, no code, and nothing measured. The conclusion restates the initial assumption as proven despite no result to draw it from, then generalizes far beyond anything one dataset could support.
+\end{quote}
+
+\end{document}

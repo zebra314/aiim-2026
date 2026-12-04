@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aiim-2026-hw2"
+version = "0.0.1"
+description = "AIIM 2026 Homework 2"
+requires-python = "==3.12.*"
+dependencies = [
+    "numpy",
+    "pandas",
+    "scipy",
+    "scikit-learn",
+    "matplotlib",
+    "SimpleITK",
+    "huggingface-hub",
+    "torch",
+    "ipykernel",
+    "nbconvert",
+]

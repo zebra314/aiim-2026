@@ -5,6 +5,13 @@
 set-a/
 set-b/
 
+# HW2
+*.tar
+*.nii.gz
+Task06_Lung/
+checkpoints/
+*.pt
+
 # Latex
 *.aux
 *.log
