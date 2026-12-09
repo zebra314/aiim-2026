@@ -1,0 +1,292 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,tabularx,longtable}
+\usepackage{graphicx,float}
+\usepackage{caption}
+\usepackage[hidelinks]{hyperref}
+\captionsetup{font=normalsize,labelfont=bf,skip=5pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\setlength{\intextsep}{7pt}
+\setlength{\tabcolsep}{5pt}
+\renewcommand{\arraystretch}{1.05}
+\setlength{\emergencystretch}{2em}
+
+\newcommand{\stacktwo}[2]{\begin{tabular}[c]{@{}l@{}}#1\\#2\end{tabular}}
+\newcommand{\stackthree}[3]{\begin{tabular}[c]{@{}l@{}}#1\\#2\\#3\end{tabular}}
+
+\begin{document}
+
+\begin{center}
+  {\Large\bfseries Artificial Intelligence and Intelligent Medicine}\\[6pt]
+  {\large Homework 2: Medical Image Segmentation}\\[4pt]
+  Lung Tumors on CT (MSD Task06\_Lung)\\[6pt]
+  Fall 2026
+\end{center}
+\vspace{4pt}
+\noindent Name: Ying Pei Lin\\
+Student ID: R15942158
+
+\section*{P1. Building the Data Pipeline}
+
+\subsection*{(a) Data structure}
+\begin{table}[H]
+\centering
+\caption{Image and mask properties for \texttt{lung\_003}}\label{tab:p1a_003}
+{\small
+\begin{tabular}{lll}
+\toprule
+Property & Image (\texttt{imagesTr}) & Mask (\texttt{labelsTr})\\
+\midrule
+Array shape $(z, y, x)$ & $(288, 512, 512)$ & $(288, 512, 512)$\\
+Data type & \texttt{float32} & \texttt{uint8}\\
+Voxel spacing $(x, y, z)$ (mm) & $(0.9375, 0.9375, 1.2457)$ & $(0.9375, 0.9375, 1.2457)$\\
+Origin $(x, y, z)$ (mm) & $(-252.9000, 232.8625, -377.7500)$ & $(-252.9000, 232.8625, -377.7500)$\\
+Direction $(3\times 3)$ & \stackthree{$(1.0000, 0.0000, 0.0000,$}{$\phantom{(}0.0000, -1.0000, 0.0000,$}{$\phantom{(}0.0000, 0.0000, 1.0000)$} & \stackthree{$(1.0000, 0.0000, 0.0000,$}{$\phantom{(}0.0000, -1.0000, 0.0000,$}{$\phantom{(}0.0000, 0.0000, 1.0000)$}\\
+Min / max value & $-1024.0000$ / $2389.0000$ & -\\
+Unique values & - & $\{0, 1\}$\\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.74\linewidth]{./p1a_header.png}
+\caption{NIfTI header fields of \texttt{lung\_003}}\label{fig:p1a_hdr}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Image size and voxel spacing across the 50 development cases}\label{tab:p1a_50}
+\begin{tabular}{lrrrrr}
+\toprule
+Axis & Size min & Size max & Spacing min (mm) & Spacing max (mm) & Spacing max/min\\
+\midrule
+$x$ & 512 & 512 & 0.5977 & 0.9492 & 1.5882\\
+$y$ & 512 & 512 & 0.5977 & 0.9492 & 1.5882\\
+$z$ & 112 & 589 & 0.6250 & 2.5000 & 4.0000\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The smallest voxel volume is $0.2381\text{ mm}^3$ (\texttt{lung\_080}), the largest is $1.5259\text{ mm}^3$ (\texttt{lung\_037}), and the largest $z/x$ spacing ratio is $4.1064$ (\texttt{lung\_078}).
+
+Image values are in Hounsfield Units (HU) and voxel spacings are in millimeters (mm). Voxel sizes are stored in \texttt{pixdim[1..3]} and their units in \texttt{xyzt\_units}. In $(z, y, x)$, axis 0 is superior-inferior, axis 1 is anterior-posterior, and axis 2 is left-right. Voxel spacing varies most along the $z$ axis, so training on original grids makes a fixed 3D kernel cover different physical thicknesses across scans.
+
+\subsection*{(b) Train / val / test split}
+\begin{itemize}
+  \item \textbf{Test (13):} \texttt{lung\_001}, \texttt{lung\_004}, \texttt{lung\_006}, \texttt{lung\_018}, \texttt{lung\_025}, \texttt{lung\_027}, \texttt{lung\_043}, \texttt{lung\_047}, \texttt{lung\_049}, \texttt{lung\_058}, \texttt{lung\_064}, \texttt{lung\_071}, \texttt{lung\_083}.
+  \item \textbf{Validation (10):} \texttt{lung\_005}, \texttt{lung\_014}, \texttt{lung\_022}, \texttt{lung\_046}, \texttt{lung\_062}, \texttt{lung\_065}, \texttt{lung\_069}, \texttt{lung\_074}, \texttt{lung\_080}, \texttt{lung\_096}.
+\end{itemize}
+Splitting per patient avoids data leakage across neighboring slices or patches of the same scan. Using only training cases for tumor HU statistics keeps validation and test data out of preprocessing.
+
+\subsection*{(c) Resampling to a common spacing}
+\begin{table}[H]
+\centering
+\caption{Resampling to $1.5000 \times 1.5000 \times 1.5000$~mm (top: before, bottom: after)}\label{tab:p1c}
+{\small
+\begin{tabular}{lllrrr}
+\toprule
+Case & Size $(x,y,z)$ & Spacing $(x,y,z)$ (mm) & Tumor voxels & Volume (mL) & Change (\%)\\
+\midrule
+\texttt{lung\_003} & \stacktwo{$(512, 512, 288)$}{$(320, 320, 239)$} & \stacktwo{$(0.9375, 0.9375, 1.2457)$}{$(1.5000, 1.5000, 1.5000)$} & \begin{tabular}[c]{@{}r@{}}1324\\404\end{tabular} & \begin{tabular}[c]{@{}r@{}}1.4495\\1.3635\end{tabular} & $-5.9356$\\
+\addlinespace[3pt]
+\texttt{lung\_053} & \stacktwo{$(512, 512, 252)$}{$(320, 320, 209)$} & \stacktwo{$(0.9375, 0.9375, 1.2450)$}{$(1.5000, 1.5000, 1.5000)$} & \begin{tabular}[c]{@{}r@{}}338475\\109991\end{tabular} & \begin{tabular}[c]{@{}r@{}}370.3841\\371.2196\end{tabular} & $0.2256$\\
+\addlinespace[3pt]
+\texttt{lung\_078} & \stacktwo{$(512, 512, 115)$}{$(206, 206, 190)$} & \stacktwo{$(0.6035, 0.6035, 2.4783)$}{$(1.5000, 1.5000, 1.5000)$} & \begin{tabular}[c]{@{}r@{}}6275\\1729\end{tabular} & \begin{tabular}[c]{@{}r@{}}5.6642\\5.8354\end{tabular} & $3.0221$\\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Linearly resampling a \texttt{float32} copy of the \texttt{lung\_003} mask produces \textbf{311} voxels strictly between 0 and 1.
+
+Images use linear interpolation, while masks use nearest-neighbor interpolation to preserve binary labels because fractional values are invalid class labels. Discretization shifts boundary voxels, so small tumors have much larger percentage volume changes than large tumors.
+
+\subsection*{(d) Intensity normalization}
+\begin{table}[H]
+\centering
+\caption{Intensity statistics of resampled \texttt{lung\_003} before and after normalization}\label{tab:p1d}
+{\small
+\begin{tabular}{lrrrrrr}
+\toprule
+Stage & Min & Max & Mean & Std & $< -1000$ HU (\%) & $> 400$ HU (\%)\\
+\midrule
+Before (HU) & $-1024.0000$ & $1780.8865$ & $-616.6924$ & $470.9579$ & $29.1823$ & $0.7709$\\
+After ($[0, 1]$) & $0.0000$ & $1.0000$ & $0.2766$ & $0.3289$ & - & -\\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Inside the resampled \texttt{lung\_003} tumor, the mean is $-63.3595$~HU and the median is $6.4604$~HU. Pooling all \textbf{1,166,657} original-grid training tumor voxels gives 5th, 50th, and 95th percentiles of $-861.0000$, $-2.0000$, and $151.0000$~HU, with $98.0348\%$ inside the window.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\linewidth]{./p1d_histograms.png}
+\caption{Voxel histograms of resampled \texttt{lung\_003} before and after normalization}\label{fig:p1d_hist}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.54\linewidth]{./p1d_axial_slice.png}
+\caption{Resampled \texttt{lung\_003} max-tumor axial slice ($z = 118$)}\label{fig:p1d_slice}
+\end{figure}
+
+Air lies near $-1000$~HU and bone or metal lies above $400$~HU, so clipping removes intensity differences below $-1000$~HU and within dense bone or metal. The low 5th percentile comes from partial-volume air at tumor borders and ground-glass regions inside the masks.
+
+\subsection*{(e) Training sample strategy}
+Resampled \texttt{lung\_003} has $(3, 5, 5)$ tiles along $(z, y, x)$, giving 75 tiles in total and 1 tumor tile at index $(1, 2, 3)$. The 40 training cases yield \textbf{1,823} total tiles and \textbf{93} tumor tiles ($f_0 = 0.0510$), with $26.9129\%$ of voxels discarded from incomplete tiles at the volume boundaries.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.70\linewidth]{./p1e_tile_slices.png}
+\caption{Three tumor-containing axial slices of \texttt{lung\_003} tile $(1, 2, 3)$}\label{fig:p1e_tiles}
+\end{figure}
+
+With so few tumor tiles, uniform sampling rarely selects tumor-containing tiles. Tiles fit GPU memory, provide a fixed input size, and allow controlled tumor sampling.
+
+\subsection*{(f) Mapping predictions back to the original space}
+\begin{table}[H]
+\centering
+\caption{Validation round-trip Dice on original voxel grids}\label{tab:p1f}
+\begin{tabular}{lrr@{\hspace{24pt}}lrr}
+\toprule
+Case & Orig.\ vol.\ (mL) & Dice & Case & Orig.\ vol.\ (mL) & Dice\\
+\midrule
+\texttt{lung\_005} & 7.1172 & 0.9292 & \texttt{lung\_065} & 41.4475 & 0.9715\\
+\texttt{lung\_014} & 31.1347 & 0.9594 & \texttt{lung\_069} & 0.8322 & 0.8409\\
+\texttt{lung\_022} & 59.1057 & 0.9309 & \texttt{lung\_074} & 27.7641 & 0.9239\\
+\texttt{lung\_046} & 10.0878 & 0.9318 & \texttt{lung\_080} & 1.1625 & 0.8527\\
+\texttt{lung\_062} & 4.9968 & 0.9390 & \texttt{lung\_096} & 0.7377 & 0.8863\\
+\midrule
+\multicolumn{6}{r}{\textbf{Mean round-trip Dice (10 validation cases): 0.9166}}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\texttt{lung\_069} has the lowest round-trip Dice, while \texttt{lung\_065} has the highest. Scores are below 1 because nearest-neighbor resampling at $1.5$~mm shifts boundary voxels, affecting small tumors most. The mean round-trip Dice reflects resampling loss for this procedure and validation set, not a general accuracy ceiling.
+
+\subsection*{(g) Class imbalance}
+\begin{table}[H]
+\centering
+\caption{Class imbalance on the $1.5$~mm resampled grid}\label{tab:p1g}
+\begin{tabular}{lrr}
+\toprule
+Metric & Training (40 cases) & Validation (10 cases)\\
+\midrule
+Tumor volume mean (mL) & 26.1336 & 18.3600\\
+Tumor volume median (mL) & 6.2336 & 8.4628\\
+Tumor volume min (mL) & 1.0395 (\texttt{lung\_015}) & 0.7121 (\texttt{lung\_096})\\
+Tumor volume max (mL) & 371.2196 (\texttt{lung\_053}) & 58.7621 (\texttt{lung\_022})\\
+Axial slices with tumor & 860 (0.1012) & 220 (0.1042)\\
+Axial slices without tumor & 7641 (0.8988) & 1891 (0.8958)\\
+Tumor voxels (\%) & 0.0474 & 0.0405\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Because tumor voxels are under $0.05\%$, unweighted cross-entropy is dominated by background, so overlap-based Dice loss is needed. Training must also oversample tumor patches while keeping background patches to limit false positives.
+
+\clearpage
+\section*{P2. Baseline Training}
+
+\subsection*{(a) Data preprocessing}
+We keep P1's $1.5$~mm spacing and $[-1000, 400]$~HU normalization for uniform resolution and low memory use. To avoid boundary loss and empty tiles from P1's fixed grid, we crop each scan's lung region and sample random $(64, 96, 96)$ patches oversampled near tumors (3:2). We use 5-fold cross-validation on the 50 development cases and reserve the 13 test cases for final evaluation.
+
+\subsection*{(b) Method}
+We train a 3D Residual U-Net with \texttt{InstanceNorm3d} for stable small-batch statistics, using deep supervision and BCE + Soft-Dice (batch and per-sample) to pair voxel classification with small-tumor overlap. At test time, we average predictions across the 5 folds, threshold at $0.5$, copy resampled grid metadata with \texttt{CopyInformation}, and resample back to each original grid using nearest-neighbor interpolation.
+
+\begin{table}[H]
+\centering
+\caption{P2 model, training, and inference settings}\label{tab:p2_cfg}
+{\small
+\begin{tabularx}{\linewidth}{l>{\raggedright\arraybackslash}X}
+\toprule
+Component & Setting\\
+\midrule
+Backbone & 5-stage 3D ResUNet $(16, 32, 64, 128, 256)$, \texttt{InstanceNorm3d}, \texttt{LeakyReLU}\\
+Loss & BCE + Soft-Dice (batch and per-sample), 3-scale deep supervision ($1.0, 0.5, 0.25$)\\
+Optimizer & \texttt{AdamW} ($\text{lr} = 10^{-3}$, weight decay $10^{-4}$), cosine schedule, grad clip $1.0$\\
+Training & 65 epochs/fold, batch size 2, 2 patches/case/epoch, FP16\\
+Augmentation & Random left-right flips, mild intensity scale and shift\\
+Inference & Lung-box Gaussian window $(64, 96, 96)$, stride $(48, 64, 64)$, left-right flip TTA, threshold $0.5$\\
+\bottomrule
+\end{tabularx}}
+\end{table}
+
+\subsection*{(c) Result and reproduction}
+The 50-case OOF mean Dice is \textbf{0.5424}, and the 5-fold ensemble reaches \textbf{0.6512} mean Dice on the 13 test cases (\textbf{Medium} tier).
+
+\begin{table}[H]
+\centering
+\caption{Per-case test results on original voxel grids (\texttt{SEED = 42})}\label{tab:p2_test}
+{\small
+\begin{tabular}{lrr@{\hspace{24pt}}lrr}
+\toprule
+Case & Orig.\ vol.\ (mL) & Test Dice & Case & Orig.\ vol.\ (mL) & Test Dice\\
+\midrule
+\texttt{lung\_001} & 1.3072 & 0.6516 & \texttt{lung\_047} & 5.0347 & 0.8408\\
+\texttt{lung\_004} & 1.3213 & 0.0000 & \texttt{lung\_049} & 4.8524 & 0.7332\\
+\texttt{lung\_006} & 4.2021 & 0.7159 & \texttt{lung\_058} & 0.8072 & 0.7883\\
+\texttt{lung\_018} & 8.5290 & 0.8439 & \texttt{lung\_064} & 90.8265 & 0.7526\\
+\texttt{lung\_025} & 3.9159 & 0.8018 & \texttt{lung\_071} & 1.6819 & 0.7357\\
+\texttt{lung\_027} & 29.2746 & 0.8818 & \texttt{lung\_083} & 1.3945 & 0.1553\\
+\texttt{lung\_043} & 2.8306 & 0.5650 & & & \\
+\midrule
+\multicolumn{6}{r}{\textbf{Mean Test Dice (13 cases): 0.6512} (\texttt{0.6512282803344683})}\\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Final seed is \texttt{SEED = 42}. Open \texttt{hw2\_r15942158.ipynb} on Colab GPU and select \texttt{Runtime > Run all} to execute all cells in order.
+
+\clearpage
+\section*{P3. Open Exploration: CT Intensity Resolution}
+
+\subsection*{(a) Question}
+Thoracic tissues on CT fall into a few broad density bands (air, lung, soft tissue, bone). How far can we reduce the number of intensity levels before segmentation accuracy drops?
+
+\subsection*{(b) Approach}
+(i) Evaluate the five P2 models on their out-of-fold validation cases across all 50 development scans for paired per-patient comparison, without using the test cases.\\
+(ii) Quantize normalized $[0, 1]$ inputs uniformly into 2, 4, 8, 16, and 32 levels and compare against unquantized inputs. At 2 levels, the $-300$~HU midpoint tests whether a binary air-tissue split is enough.\\
+(iii) Keep sliding-window inference fixed across all settings (without flip TTA) so intensity resolution is the only variable changed.
+
+\subsection*{(c) Experiment}
+\begin{table}[H]
+\centering
+\caption{50-case OOF original-grid results across CT intensity levels}\label{tab:p3}
+{\small
+\begin{tabular}{lrrrrr}
+\toprule
+Setting & OOF Dice & Fold SD & Precision & Recall & Paired $\Delta\text{Dice}$ (mean $\pm$ SD)\\
+\midrule
+2 levels & 0.1282 & 0.0575 & 0.2705 & 0.1007 & $-0.3944 \pm 0.2757$\\
+4 levels & 0.4083 & 0.0604 & 0.3779 & 0.6288 & $-0.1143 \pm 0.2097$\\
+8 levels & 0.4997 & 0.0323 & 0.5085 & 0.5900 & $-0.0229 \pm 0.1013$\\
+16 levels & 0.5200 & 0.0348 & 0.5391 & 0.5981 & $-0.0026 \pm 0.0382$\\
+32 levels & 0.5204 & 0.0395 & 0.5332 & 0.5997 & $-0.0022 \pm 0.0083$\\
+Original & 0.5226 & 0.0378 & 0.5349 & 0.6002 & $+0.0000 \pm 0.0000$\\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.88\linewidth]{./p3_intensity_resolution.png}
+\caption{OOF Dice (mean $\pm$ fold SD) and Precision/Recall across intensity levels}\label{fig:p3_curve}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\linewidth]{./p3_quantized_examples.png}
+\caption{Quantized \texttt{lung\_003} slices ($z = 118$) with ground-truth (green) and OOF predicted (red) contours}\label{fig:p3_vis}
+\end{figure}
+
+At 2 levels, the $-300$~HU cutoff merges tumors touching vessels or the chest wall into surrounding tissue, causing recall and Dice to drop sharply. At 4 levels, recall already reaches the unquantized baseline, but coarse gray steps confuse pulmonary vessels with tumor and lower precision. Eight levels recover most precision, and 16 or 32 levels match \texttt{Original}.
+
+\subsection*{(d) Conclusion}
+For our P2 model on the 50 development cases, 16 intensity levels match the original inputs, while 8 levels cause a small drop. Because quantization was tested only at inference on one dataset, this may not hold for models trained on quantized inputs.
+
+\end{document}
